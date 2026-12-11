@@ -96,6 +96,61 @@ Synthetic leverage formula / 合成公式:
 
 ---
 
+## QuantConnect Backtest (Real ETF Data, Dec 2026) / QuantConnect 真实数据回测（2026-12）
+
+All five strategies were re-run on QuantConnect's LEAN engine; the code is in [`qc/`](qc/). Differences from the local engine:
+五个策略都在 QuantConnect LEAN 上重跑，代码在 [`qc/`](qc/)。与本地引擎的区别：
+
+- **Real QLD / TQQQ only, no synthetic pre-inception data:** QC total-return daily bars; the window is 2010-03-01 → 2026-12-09.
+  **只用真实 QLD/TQQQ，不拼接合成数据**：QC 复权日线，区间 2010-03-01 → 2026-12-09。
+- **Next-open fills:** signals on the close, orders fill at the next open (the local engine fills on the same close).
+  **次日开盘成交**：收盘出信号，下一交易日开盘成交（本地引擎按当天收盘成交）。
+- **Costs:** 2 bp of traded value; idle cash earns nothing; $100,000 starting capital. The Combo sleeves are never rebalanced against each other, exactly as in the local engine.
+  **成本**：每笔 2bp；现金不计息；初始 $100,000。Combo 三个子仓位之间不再平衡，与本地引擎一致。
+- **Sharpe** uses QC's Treasury risk-free rate, so it is not comparable with the local Sharpe (which uses 4%).
+  **夏普**使用 QC 的国债无风险利率，与本地（4%）不可直接比较。
+
+### Default parameters (×1.03 / ×0.83 / −1% / 5 tranches) / 默认参数
+
+| Strategy / 策略 | Full 2010-03 → 2026-12<br>CAGR / Max DD / Sharpe | In-sample 2010-03 → 2018 | Out-of-sample 2019 → 2026-12 | Final value / 终值 |
+|---|---|---|---|---:|
+| BuyHold QQQ | 18.09% / −35.1% / 0.69 | 15.92% / −22.8% / 0.75 | 20.41% / −34.8% / 0.65 | $1,629,782 |
+| BuyHold QLD | 29.78% / −63.7% / 0.73 | 28.59% / −42.4% / 0.80 | 30.88% / −63.2% / 0.69 | $7,951,484 |
+| BuyHold TQQQ | 37.39% / −81.7% / 0.78 | 39.43% / −58.1% / 0.86 | 34.79% / −81.2% / 0.74 | $20,700,495 |
+| Timing QQQ | 17.56% / −28.5% / 0.69 | 15.12% / −22.8% / 0.72 | 17.75% / −28.5% / 0.60 | $1,510,733 |
+| Timing QLD | 29.50% / −51.7% / 0.74 | 26.82% / −42.4% / 0.76 | 27.38% / −51.6% / 0.64 | $7,672,505 |
+| Timing TQQQ | **37.96%** / −69.9% / **0.80** | 36.56% / −58.1% / 0.82 | 31.75% / −69.9% / 0.69 | $22,191,220 |
+| Combo 60/30/10 | 26.97% / −53.3% / 0.69 | 23.03% / −41.9% / 0.74 | 24.17% / −43.8% / 0.63 | $5,505,858 |
+
+With real data the timing strategies are in the market 94.8% of the time and place only 11 orders in 17 years. The ×0.83 exit fired only in 2022 (and the IS window has no exit at all).
+真实数据下择时策略 94.8% 的时间在场，17 年只下了 11 笔单；×0.83 的清仓线只在 2022 年触发过（样本内一次都没有触发）。
+
+### Simple optimisation / 简单参数优化
+
+[`qc/gridscan.py`](qc/gridscan.py) (parameter `which=mix`) runs inside QC and scans buy ×{1.00, 1.01, 1.03, 1.05} × sell ×{0.80, 0.83, 0.86, 0.90, 0.95, 0.97, 1.00} × dip {−0.5%, −1%, −2%} × tranches {1, 3, 5}, 243 valid combinations for each of the four modes. Parameters are chosen **only** by in-sample (2010-03 → 2018) Sharpe. The best in-sample set was the same for every mode: **×1.00 / ×0.83 / −2% / 5 tranches**. The ×0.80 and ×0.83 exits tie in-sample because neither one fires there, so ×0.83 is kept.
+在 QC 内运行的 [`qc/gridscan.py`](qc/gridscan.py)（参数 `which=mix`）扫描 买入阈值 × 卖出阈值 × 回调幅度 × 批数，每种模式 243 组，**只按样本内（2010-03 → 2018）夏普选参**。四种模式的样本内最优都是 **×1.00 / ×0.83 / −2% / 5 批**（×0.80 与 ×0.83 在样本内不触发、结果相同，保留 ×0.83）。
+
+| Strategy / 策略 | Default IS → OOS CAGR / Sharpe<br>默认 样本内 → 样本外 | Optimised IS → OOS CAGR / Sharpe<br>优化 样本内 → 样本外 | Optimised full / 优化后全样本 |
+|---|---|---|---|
+| Timing QQQ | 15.12% / 0.72 → **17.75% / 0.60** | 15.47% / 0.74 → 15.91% / 0.54 | 16.84% / −28.5% / 0.67 |
+| Timing QLD | 26.82% / 0.76 → **27.38% / 0.64** | 27.68% / 0.79 → 24.11% / 0.58 | 28.24% / −51.7% / 0.72 |
+| Timing TQQQ | 36.56% / 0.82 → **31.75% / 0.69** | 38.07% / 0.85 → 27.28% / 0.63 | 36.22% / −69.9% / 0.77 |
+| Combo 60/30/10 | 23.03% / 0.74 → **24.17% / 0.63** | 23.71% / 0.75 → 22.41% / 0.59 | 25.83% / −53.0% / 0.67 |
+
+**Findings / 结论：**
+
+1. **The optimisation did not survive out of sample.** The in-sample pick improved IS Sharpe by only 0.01–0.03 and then lost 1.8–4.5 points of CAGR out of sample in every mode. The original defaults stay.
+   **优化在样本外失效**：样本内夏普只提高 0.01–0.03，样本外四种模式的年化都下降了 1.8–4.5 个百分点。保留原默认参数。
+2. **The edge is about drawdown, not return.** On real data Timing TQQQ roughly matches TQQQ buy-and-hold (38.0% vs 37.4% CAGR) with a smaller worst loss (−69.9% vs −81.7%). Timing QQQ and QLD give up a little return for a smaller drawdown.
+   **优势在回撤而不在收益**：Timing TQQQ 与长持 TQQQ 年化相当（38.0% vs 37.4%），最大回撤更小（−69.9% vs −81.7%）；QQQ、QLD 择时用少量收益换更小回撤。
+3. **The local 26-year results depend on synthetic 2000–2009 data.** With real ETFs only the 2022 bear market tests the exit rule, so the sample for the bear-market exit is a single event.
+   **本地 26 年结果依赖 2000–2009 的合成数据**。真实 ETF 区间里只有 2022 年一次熊市检验了清仓规则，样本只有一次。
+
+To reproduce, create a Python project on QC with `qc/main.py` and `qc/fees.py`, then set the project parameter `mode` to `QQQ`, `QLD`, `TQQQ` or `COMBO` (plus `buy_thr`, `sell_thr`, `dip`, `tranches`, `start`, `end`). `qc/buyhold.py` is the benchmark; put it in its own project as `main.py`.
+复现：在 QC 新建 Python 项目放入 `qc/main.py` 与 `qc/fees.py`，用项目参数 `mode` 选择 `QQQ` / `QLD` / `TQQQ` / `COMBO`。基准为 `qc/buyhold.py`（单独建项目，改名为 `main.py`）。
+
+---
+
 ## Annual Returns / 逐年收益
 
 | Year | BuyHold QQQ | Timing QQQ | Timing QLD | Timing TQQQ | Combo 60/30/10 |
